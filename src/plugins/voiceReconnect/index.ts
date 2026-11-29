@@ -23,7 +23,7 @@ import definePlugin, { PluginNative } from "@utils/types";
 import { findByPropsLazy } from "@webpack";
 import { RTCConnectionStore, SelectedChannelStore, showToast } from "@webpack/common";
 
-import { settings, SHORTCUT_RECORDING_EVENT, type Shortcut } from "./settings";
+import { settings, type Shortcut, SHORTCUT_RECORDING_EVENT } from "./settings";
 
 const { selectVoiceChannel } = findByPropsLazy("selectVoiceChannel", "selectChannel");
 const Native = () => VencordNative.pluginHelpers.VoiceReconnect as PluginNative<typeof import("./native")>;
