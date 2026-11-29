@@ -19,7 +19,7 @@
 import { Devs } from "@utils/constants";
 import definePlugin from "@utils/types";
 import { findByPropsLazy } from "@webpack";
-import { SelectedChannelStore, UserStore } from "@webpack/common";
+import { RTCConnectionStore, SelectedChannelStore } from "@webpack/common";
 
 import { settings } from "./settings";
 
@@ -27,10 +27,20 @@ const { selectVoiceChannel } = findByPropsLazy("selectVoiceChannel", "selectChan
 
 let reconnectChannelId: string | undefined;
 
-interface VoiceStateChangeEvent {
-    userId: string;
-    channelId?: string | null;
-    oldChannelId?: string;
+function reconnectAfterDisconnect() {
+    const channelId = reconnectChannelId;
+    if (!channelId) return;
+
+    const currentChannelId = SelectedChannelStore.getVoiceChannelId();
+    if (currentChannelId && currentChannelId !== channelId) {
+        reconnectChannelId = undefined;
+        return;
+    }
+
+    if (!RTCConnectionStore.isDisconnected()) return;
+
+    reconnectChannelId = undefined;
+    selectVoiceChannel(channelId);
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -73,20 +83,12 @@ export default definePlugin({
     },
 
     flux: {
-        VOICE_STATE_UPDATES({ voiceStates }: { voiceStates: VoiceStateChangeEvent[]; }) {
-            if (!reconnectChannelId) return;
+        VOICE_CHANNEL_SELECT() {
+            queueMicrotask(reconnectAfterDisconnect);
+        },
 
-            const userId = UserStore.getCurrentUser().id;
-            const disconnectedFromTarget = voiceStates.some(state =>
-                state.userId === userId
-                && state.channelId == null
-                && state.oldChannelId === reconnectChannelId
-            );
-            if (!disconnectedFromTarget) return;
-
-            const channelId = reconnectChannelId;
-            reconnectChannelId = undefined;
-            selectVoiceChannel(channelId);
+        RTC_CONNECTION_STATE() {
+            queueMicrotask(reconnectAfterDisconnect);
         }
     }
 });
