@@ -24,7 +24,7 @@ import { OptionType } from "@utils/types";
 import type { PluginSettingComponentProps } from "@utils/types";
 import { useEffect, useState } from "@webpack/common";
 
-interface Shortcut {
+export interface Shortcut {
     code: string;
     ctrlKey: boolean;
     altKey: boolean;
@@ -94,9 +94,13 @@ function ShortcutSetting({ setValue }: PluginSettingComponentProps) {
 
     return (
         <Flex flexDirection="column" gap="0.5em">
-            <Paragraph>Shortcut to disconnect and reconnect to your current voice channel</Paragraph>
+            <Paragraph>Shortcut to disconnect and reconnect to your current voice channel. It also works while Discord is unfocused on desktop.</Paragraph>
             <Flex gap="0.5em">
-                <Button variant="secondary" onClick={() => setRecording(true)}>
+                <Button
+                    variant="secondary"
+                    data-voice-reconnect-shortcut
+                    onClick={() => setRecording(true)}
+                >
                     {recording ? "Press a shortcut..." : formatShortcut(shortcut)}
                 </Button>
                 <Button
