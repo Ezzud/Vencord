@@ -16,8 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { globalShortcut } from "electron";
-import type { IpcMainInvokeEvent, WebContents } from "electron";
+import { globalShortcut, type IpcMainInvokeEvent, type WebContents } from "electron";
 
 let registeredAccelerator: string | undefined;
 let renderer: WebContents | undefined;
@@ -31,7 +30,7 @@ export function setGlobalShortcut(event: IpcMainInvokeEvent, accelerator: string
         return true;
     }
 
-    const sender = event.sender;
+    const { sender } = event;
     if (sender.isDestroyed()) return false;
 
     try {

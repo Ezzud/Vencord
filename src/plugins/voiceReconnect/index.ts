@@ -23,8 +23,7 @@ import definePlugin, { PluginNative } from "@utils/types";
 import { findByPropsLazy } from "@webpack";
 import { RTCConnectionStore, SelectedChannelStore, showToast } from "@webpack/common";
 
-import { settings } from "./settings";
-import type { Shortcut } from "./settings";
+import { settings, SHORTCUT_RECORDING_EVENT, type Shortcut } from "./settings";
 
 const { selectVoiceChannel } = findByPropsLazy("selectVoiceChannel", "selectChannel");
 const Native = () => VencordNative.pluginHelpers.VoiceReconnect as PluginNative<typeof import("./native")>;
@@ -35,6 +34,7 @@ const supportsGlobalShortcut = (IS_DISCORD_DESKTOP || IS_VESKTOP) && !window.__O
 let reconnectChannelId: string | undefined;
 let isStarted = false;
 let isGlobalShortcutRegistered = false;
+let isGlobalShortcutSuspended = false;
 let hasLocalShortcutListener = false;
 
 const electronKeyCodes: Record<string, string> = {
@@ -119,6 +119,7 @@ function setLocalShortcutListener(enabled: boolean) {
 }
 
 async function updateGlobalShortcut() {
+    isGlobalShortcutSuspended = false;
     const accelerator = getElectronAccelerator(settings.store.shortcut);
 
     try {
@@ -145,6 +146,25 @@ async function updateGlobalShortcut() {
 
 function onShortcutSettingChanged() {
     void updateGlobalShortcut();
+}
+
+function onShortcutRecordingChange(event: Event) {
+    const { detail: isRecording } = event as CustomEvent<boolean>;
+    if (isRecording) {
+        if (!isGlobalShortcutRegistered) return;
+
+        isGlobalShortcutSuspended = true;
+        isGlobalShortcutRegistered = false;
+        setLocalShortcutListener(false);
+        void Native().setGlobalShortcut(null).catch(error => {
+            logger.error("Failed to pause global shortcut for recording", error);
+            isGlobalShortcutSuspended = false;
+            void updateGlobalShortcut();
+        });
+    } else if (isGlobalShortcutSuspended) {
+        isGlobalShortcutSuspended = false;
+        void updateGlobalShortcut();
+    }
 }
 
 function reconnectAfterDisconnect() {
@@ -176,7 +196,7 @@ function reconnectCurrentChannel() {
 function onKeydown(e: KeyboardEvent) {
     if (isGlobalShortcutRegistered) return;
 
-    const shortcut = settings.store.shortcut;
+    const { shortcut } = settings.store;
     if (
         e.code !== shortcut.code
         || e.repeat
@@ -186,7 +206,7 @@ function onKeydown(e: KeyboardEvent) {
         || e.metaKey !== shortcut.metaKey
     ) return;
 
-    const target = e.target;
+    const { target } = e;
     if (target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"))) return;
 
     const channelId = SelectedChannelStore.getVoiceChannelId();
@@ -209,6 +229,7 @@ export default definePlugin({
 
         if (supportsGlobalShortcut) {
             SettingsStore.addChangeListener(shortcutPath, onShortcutSettingChanged);
+            window.addEventListener(SHORTCUT_RECORDING_EVENT, onShortcutRecordingChange);
             void updateGlobalShortcut();
         } else {
             setLocalShortcutListener(true);
@@ -222,6 +243,8 @@ export default definePlugin({
 
         if (supportsGlobalShortcut) {
             SettingsStore.removeChangeListener(shortcutPath, onShortcutSettingChanged);
+            window.removeEventListener(SHORTCUT_RECORDING_EVENT, onShortcutRecordingChange);
+            isGlobalShortcutSuspended = false;
             void Native().setGlobalShortcut(null).catch(error => logger.error("Failed to unregister global shortcut", error));
         }
     },
@@ -229,7 +252,7 @@ export default definePlugin({
     onGlobalShortcut() {
         if (!isStarted) return;
 
-        const activeElement = document.activeElement;
+        const { activeElement } = document;
         if (document.hasFocus() && activeElement instanceof HTMLElement) {
             if (
                 activeElement.isContentEditable

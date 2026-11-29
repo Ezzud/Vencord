@@ -20,8 +20,7 @@ import { definePluginSettings } from "@api/Settings";
 import { Button } from "@components/Button";
 import { Flex } from "@components/Flex";
 import { Paragraph } from "@components/Paragraph";
-import { OptionType } from "@utils/types";
-import type { PluginSettingComponentProps } from "@utils/types";
+import { OptionType, type PluginSettingComponentProps } from "@utils/types";
 import { useEffect, useState } from "@webpack/common";
 
 export interface Shortcut {
@@ -31,6 +30,8 @@ export interface Shortcut {
     shiftKey: boolean;
     metaKey: boolean;
 }
+
+export const SHORTCUT_RECORDING_EVENT = "vencord:voice-reconnect-shortcut-recording";
 
 const defaultShortcut: Shortcut = {
     code: "F8",
@@ -59,10 +60,12 @@ function formatShortcut(shortcut: Shortcut) {
 
 function ShortcutSetting({ setValue }: PluginSettingComponentProps) {
     const [recording, setRecording] = useState(false);
-    const shortcut = settings.use(["shortcut"]).shortcut;
+    const { shortcut } = settings.use(["shortcut"]);
 
     useEffect(() => {
         if (!recording) return;
+
+        window.dispatchEvent(new CustomEvent(SHORTCUT_RECORDING_EVENT, { detail: true }));
 
         function onKeydown(e: KeyboardEvent) {
             if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
@@ -89,7 +92,10 @@ function ShortcutSetting({ setValue }: PluginSettingComponentProps) {
         }
 
         document.addEventListener("keydown", onKeydown, true);
-        return () => document.removeEventListener("keydown", onKeydown, true);
+        return () => {
+            document.removeEventListener("keydown", onKeydown, true);
+            window.dispatchEvent(new CustomEvent(SHORTCUT_RECORDING_EVENT, { detail: false }));
+        };
     }, [recording, setValue]);
 
     return (
