@@ -20,7 +20,7 @@ import { definePluginSettings } from "@api/Settings";
 import { Button } from "@components/Button";
 import { Flex } from "@components/Flex";
 import { Paragraph } from "@components/Paragraph";
-import { OptionType, type PluginSettingComponentProps } from "@utils/types";
+import { defineDefault, OptionType, type PluginSettingComponentProps } from "@utils/types";
 import { useEffect, useState } from "@webpack/common";
 
 export interface Shortcut {
@@ -33,15 +33,9 @@ export interface Shortcut {
 
 export const SHORTCUT_RECORDING_EVENT = "vencord:voice-reconnect-shortcut-recording";
 
-const defaultShortcut: Shortcut = {
-    code: "F8",
-    ctrlKey: false,
-    altKey: false,
-    shiftKey: false,
-    metaKey: false
-};
+function formatShortcut(shortcut: Shortcut | null) {
+    if (!shortcut) return "Not configured";
 
-function formatShortcut(shortcut: Shortcut) {
     const modifiers = [
         shortcut.ctrlKey && "Ctrl",
         shortcut.altKey && "Alt",
@@ -80,14 +74,13 @@ function ShortcutSetting({ setValue }: PluginSettingComponentProps) {
 
             if (!e.code) return;
 
-            const nextShortcut = {
+            setValue({
                 code: e.code,
                 ctrlKey: e.ctrlKey,
                 altKey: e.altKey,
                 shiftKey: e.shiftKey,
                 metaKey: e.metaKey
-            };
-            setValue(nextShortcut);
+            });
             setRecording(false);
         }
 
@@ -100,7 +93,7 @@ function ShortcutSetting({ setValue }: PluginSettingComponentProps) {
 
     return (
         <Flex flexDirection="column" gap="0.5em">
-            <Paragraph>Shortcut to disconnect and reconnect to your current voice channel. It also works while Discord is unfocused on desktop.</Paragraph>
+            <Paragraph>Choose a shortcut to disconnect and reconnect to your current voice channel. Desktop shortcuts also work while Discord is unfocused.</Paragraph>
             <Flex gap="0.5em">
                 <Button
                     variant="secondary"
@@ -110,13 +103,10 @@ function ShortcutSetting({ setValue }: PluginSettingComponentProps) {
                     {recording ? "Press a shortcut..." : formatShortcut(shortcut)}
                 </Button>
                 <Button
-                    variant="secondary"
-                    onClick={() => {
-                        setValue(defaultShortcut);
-                        setRecording(false);
-                    }}
+                    variant="dangerPrimary"
+                    onClick={() => setValue(null)}
                 >
-                    Reset
+                    Clear
                 </Button>
             </Flex>
         </Flex>
@@ -124,9 +114,15 @@ function ShortcutSetting({ setValue }: PluginSettingComponentProps) {
 }
 
 export const settings = definePluginSettings({
+    enableShortcut: {
+        type: OptionType.BOOLEAN,
+        displayName: "Enable shortcut",
+        description: "Enable/Disable the VoiceReconnect shortcut",
+        default: true
+    },
     shortcut: {
         type: OptionType.COMPONENT,
-        default: defaultShortcut,
+        default: defineDefault<Shortcut | null>(null),
         component: ShortcutSetting
     }
 });

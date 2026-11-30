@@ -23,11 +23,12 @@ import definePlugin, { PluginNative } from "@utils/types";
 import { findByPropsLazy } from "@webpack";
 import { RTCConnectionStore, SelectedChannelStore, showToast } from "@webpack/common";
 
-import { settings, type Shortcut, SHORTCUT_RECORDING_EVENT } from "./settings";
+import { settings, SHORTCUT_RECORDING_EVENT } from "./settings";
 
 const { selectVoiceChannel } = findByPropsLazy("selectVoiceChannel", "selectChannel");
 const Native = () => VencordNative.pluginHelpers.VoiceReconnect as PluginNative<typeof import("./native")>;
 const logger = new Logger("VoiceReconnect");
+const enabledPath = "plugins.VoiceReconnect.enableShortcut";
 const shortcutPath = "plugins.VoiceReconnect.shortcut";
 const supportsGlobalShortcut = (IS_DISCORD_DESKTOP || IS_VESKTOP) && !window.__OVERLAY__;
 
@@ -36,77 +37,6 @@ let isStarted = false;
 let isGlobalShortcutRegistered = false;
 let isGlobalShortcutSuspended = false;
 let hasLocalShortcutListener = false;
-
-const electronKeyCodes: Record<string, string> = {
-    Space: "Space",
-    ArrowUp: "Up",
-    ArrowDown: "Down",
-    ArrowLeft: "Left",
-    ArrowRight: "Right",
-    Enter: "Return",
-    Escape: "Esc",
-    Backspace: "Backspace",
-    Delete: "Delete",
-    Insert: "Insert",
-    Tab: "Tab",
-    Home: "Home",
-    End: "End",
-    PageUp: "PageUp",
-    PageDown: "PageDown",
-    Backquote: "`",
-    Minus: "-",
-    Equal: "=",
-    BracketLeft: "[",
-    BracketRight: "]",
-    Backslash: "\\",
-    Semicolon: ";",
-    Comma: ",",
-    Period: ".",
-    Slash: "/",
-    NumpadAdd: "numadd",
-    NumpadSubtract: "numsub",
-    NumpadMultiply: "nummult",
-    NumpadDivide: "numdiv",
-    NumpadDecimal: "numdec",
-    NumpadEnter: "Return",
-    NumpadEqual: "=",
-    NumpadComma: ",",
-    CapsLock: "Capslock",
-    NumLock: "Numlock",
-    ScrollLock: "Scrolllock",
-    PrintScreen: "PrintScreen",
-    AudioVolumeUp: "VolumeUp",
-    AudioVolumeDown: "VolumeDown",
-    AudioVolumeMute: "VolumeMute",
-    MediaTrackNext: "MediaNextTrack",
-    MediaTrackPrevious: "MediaPreviousTrack",
-    MediaStop: "MediaStop",
-    MediaPlayPause: "MediaPlayPause"
-};
-
-function getElectronAccelerator(shortcut: Shortcut) {
-    let key = electronKeyCodes[shortcut.code];
-
-    if (!key && /^Key[A-Z]$/.test(shortcut.code))
-        key = shortcut.code.slice(3);
-    else if (!key && /^Digit[0-9]$/.test(shortcut.code))
-        key = shortcut.code.slice(5);
-    else if (!key && /^Numpad[0-9]$/.test(shortcut.code))
-        key = shortcut.code.slice(6).replace(/^/, "num");
-    else if (!key && /^F([1-9]|1[0-9]|2[0-4])$/.test(shortcut.code))
-        key = shortcut.code;
-
-    if (!key) return null;
-
-    const modifiers = [
-        shortcut.ctrlKey && "Control",
-        shortcut.altKey && "Alt",
-        shortcut.shiftKey && "Shift",
-        shortcut.metaKey && "Super"
-    ].filter(Boolean);
-
-    return [...modifiers, key === "+" ? "Plus" : key].join("+");
-}
 
 function setLocalShortcutListener(enabled: boolean) {
     if (enabled === hasLocalShortcutListener) return;
@@ -120,32 +50,37 @@ function setLocalShortcutListener(enabled: boolean) {
 
 async function updateGlobalShortcut() {
     isGlobalShortcutSuspended = false;
-    const accelerator = getElectronAccelerator(settings.store.shortcut);
+    const { enableShortcut, shortcut } = settings.store;
+    const hasShortcut = enableShortcut && !!shortcut;
+    const shortcutData = hasShortcut && shortcut
+        ? {
+            code: shortcut.code,
+            ctrlKey: shortcut.ctrlKey,
+            altKey: shortcut.altKey,
+            shiftKey: shortcut.shiftKey,
+            metaKey: shortcut.metaKey
+        }
+        : null;
 
     try {
-        const registered = await Native().setGlobalShortcut(accelerator);
+        const { accelerator, registered } = await Native().setGlobalShortcut(shortcutData);
         if (!isStarted) return;
 
         isGlobalShortcutRegistered = !!accelerator && registered;
-        setLocalShortcutListener(!isGlobalShortcutRegistered);
+        setLocalShortcutListener(hasShortcut && !isGlobalShortcutRegistered);
 
-        if (!accelerator) {
+        if (hasShortcut && !accelerator) {
             showToast({ text: "This key cannot be registered as a global shortcut.", variant: "critical" });
-        } else if (!registered) {
+        } else if (accelerator && !registered)
             showToast({ text: `Could not register ${accelerator} globally; it may already be in use.`, variant: "critical" });
-        }
     } catch (error) {
         logger.error("Failed to register global shortcut", error);
         if (!isStarted) return;
 
         isGlobalShortcutRegistered = false;
-        setLocalShortcutListener(true);
+        setLocalShortcutListener(hasShortcut);
         showToast({ text: "Failed to register the global shortcut. See the console for details.", variant: "critical" });
     }
-}
-
-function onShortcutSettingChanged() {
-    void updateGlobalShortcut();
 }
 
 function onShortcutRecordingChange(event: Event) {
@@ -161,16 +96,17 @@ function onShortcutRecordingChange(event: Event) {
             isGlobalShortcutSuspended = false;
             void updateGlobalShortcut();
         });
-    } else if (isGlobalShortcutSuspended) {
-        isGlobalShortcutSuspended = false;
-        void updateGlobalShortcut();
+        return;
     }
+
+    if (!isGlobalShortcutSuspended) return;
+    isGlobalShortcutSuspended = false;
+    void updateGlobalShortcut();
 }
 
 function reconnectAfterDisconnect() {
     const channelId = reconnectChannelId;
     if (!channelId) return;
-    console.log("[VoiceReconnect] Reconnecting voice channel...");
 
     const currentChannelId = SelectedChannelStore.getVoiceChannelId();
     if (currentChannelId && currentChannelId !== channelId) {
@@ -185,18 +121,22 @@ function reconnectAfterDisconnect() {
 }
 
 function reconnectCurrentChannel() {
-    const channelId = SelectedChannelStore.getVoiceChannelId();
-    if (!channelId || reconnectChannelId) return;
+    if (!settings.store.enableShortcut || !settings.store.shortcut) return false;
 
-    console.log("[VoiceReconnect] Key pressed, trying to disconnect from voice channel");
+    const channelId = SelectedChannelStore.getVoiceChannelId();
+    if (!channelId || reconnectChannelId) return false;
+
     reconnectChannelId = channelId;
     selectVoiceChannel(null);
+    return true;
 }
 
 function onKeydown(e: KeyboardEvent) {
     if (isGlobalShortcutRegistered) return;
 
-    const { shortcut } = settings.store;
+    const { enableShortcut, shortcut } = settings.store;
+    if (!enableShortcut || !shortcut) return;
+
     if (
         e.code !== shortcut.code
         || e.repeat
@@ -209,12 +149,9 @@ function onKeydown(e: KeyboardEvent) {
     const { target } = e;
     if (target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"))) return;
 
-    const channelId = SelectedChannelStore.getVoiceChannelId();
-    if (!channelId || reconnectChannelId) return;
-
+    if (!reconnectCurrentChannel()) return;
     e.preventDefault();
     e.stopPropagation();
-    reconnectCurrentChannel();
 }
 
 export default definePlugin({
@@ -228,12 +165,11 @@ export default definePlugin({
         isStarted = true;
 
         if (supportsGlobalShortcut) {
-            SettingsStore.addChangeListener(shortcutPath, onShortcutSettingChanged);
+            SettingsStore.addChangeListener(enabledPath, updateGlobalShortcut);
+            SettingsStore.addChangeListener(shortcutPath, updateGlobalShortcut);
             window.addEventListener(SHORTCUT_RECORDING_EVENT, onShortcutRecordingChange);
             void updateGlobalShortcut();
-        } else {
-            setLocalShortcutListener(true);
-        }
+        } else setLocalShortcutListener(true);
     },
 
     stop() {
@@ -242,15 +178,19 @@ export default definePlugin({
         reconnectChannelId = undefined;
 
         if (supportsGlobalShortcut) {
-            SettingsStore.removeChangeListener(shortcutPath, onShortcutSettingChanged);
+            SettingsStore.removeChangeListener(enabledPath, updateGlobalShortcut);
+            SettingsStore.removeChangeListener(shortcutPath, updateGlobalShortcut);
             window.removeEventListener(SHORTCUT_RECORDING_EVENT, onShortcutRecordingChange);
             isGlobalShortcutSuspended = false;
+            isGlobalShortcutRegistered = false;
             void Native().setGlobalShortcut(null).catch(error => logger.error("Failed to unregister global shortcut", error));
         }
     },
 
     onGlobalShortcut() {
         if (!isStarted) return;
+
+        if (!settings.store.enableShortcut || !settings.store.shortcut) return;
 
         const { activeElement } = document;
         if (document.hasFocus() && activeElement instanceof HTMLElement) {
