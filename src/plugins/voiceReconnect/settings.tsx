@@ -93,7 +93,7 @@ function ShortcutSetting({ setValue }: PluginSettingComponentProps) {
 
     return (
         <Flex flexDirection="column" gap="0.5em">
-            <Paragraph>Choose a shortcut to disconnect and reconnect to your current voice channel. Desktop shortcuts also work while Discord is unfocused.</Paragraph>
+            <Paragraph>Click on the button below and press a key on your keyboard to set your shortcut. CTRL, ALT, SHIFT combos works</Paragraph>
             <Flex gap="0.5em">
                 <Button
                     variant="secondary"

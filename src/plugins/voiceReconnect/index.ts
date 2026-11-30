@@ -31,8 +31,10 @@ const logger = new Logger("VoiceReconnect");
 const enabledPath = "plugins.VoiceReconnect.enableShortcut";
 const shortcutPath = "plugins.VoiceReconnect.shortcut";
 const supportsGlobalShortcut = (IS_DISCORD_DESKTOP || IS_VESKTOP) && !window.__OVERLAY__;
+const RECONNECT_DELAY = 150;
 
 let reconnectChannelId: string | undefined;
+let reconnectTimeout: ReturnType<typeof setTimeout> | undefined;
 let isStarted = false;
 let isGlobalShortcutRegistered = false;
 let isGlobalShortcutSuspended = false;
@@ -104,20 +106,34 @@ function onShortcutRecordingChange(event: Event) {
     void updateGlobalShortcut();
 }
 
+function cancelReconnect() {
+    if (reconnectTimeout) clearTimeout(reconnectTimeout);
+    reconnectTimeout = undefined;
+    reconnectChannelId = undefined;
+}
+
 function reconnectAfterDisconnect() {
     const channelId = reconnectChannelId;
     if (!channelId) return;
 
     const currentChannelId = SelectedChannelStore.getVoiceChannelId();
     if (currentChannelId && currentChannelId !== channelId) {
-        reconnectChannelId = undefined;
+        cancelReconnect();
         return;
     }
 
-    if (!RTCConnectionStore.isDisconnected()) return;
+    if (!RTCConnectionStore.isDisconnected() || reconnectTimeout) return;
 
-    reconnectChannelId = undefined;
-    selectVoiceChannel(channelId);
+    reconnectTimeout = setTimeout(() => {
+        reconnectTimeout = undefined;
+        if (reconnectChannelId !== channelId) return;
+
+        const currentChannelId = SelectedChannelStore.getVoiceChannelId();
+        reconnectChannelId = undefined;
+        if (!RTCConnectionStore.isDisconnected() || (currentChannelId && currentChannelId !== channelId)) return;
+
+        selectVoiceChannel(channelId);
+    }, RECONNECT_DELAY);
 }
 
 function reconnectCurrentChannel() {
@@ -156,7 +172,7 @@ function onKeydown(e: KeyboardEvent) {
 
 export default definePlugin({
     name: "VoiceReconnect",
-    description: "Disconnect and reconnect to your current voice channel with a keybind, global on desktop",
+    description: "Disconnect and reconnect to your current voice channel with a keybind, works when unfocused on desktop",
     tags: ["Shortcuts", "Voice"],
     authors: [Devs.Ezzud],
     settings,
@@ -175,7 +191,7 @@ export default definePlugin({
     stop() {
         isStarted = false;
         setLocalShortcutListener(false);
-        reconnectChannelId = undefined;
+        cancelReconnect();
 
         if (supportsGlobalShortcut) {
             SettingsStore.removeChangeListener(enabledPath, updateGlobalShortcut);
